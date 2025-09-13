@@ -4,6 +4,7 @@ import locale
 import pygit2
 import readchar
 import subprocess
+from rich.markup import escape
 from rich.console import Console
 from datetime import datetime, timezone, timedelta
 
@@ -28,14 +29,14 @@ def main():
         if target != ".":
             os.chdir(target)
     except Exception as e:
-        console.print(f"[red]Error:[/red] {e.strerror}: {e.filename}")
+        console.print(f"[red]Error:[/red] {escape(e.strerror)}: {escape(e.filename)}")
         return
 
     discovered_repo = pygit2.discover_repository(".")
 
     if not discovered_repo:
         console.print(
-            f"[red]Error:[/red] No git repository found at {os.getcwd()} or any parent directory."
+            f"[red]Error:[/red] No git repository found at {escape(os.getcwd())} or any parent directory."
         )
         return
 
@@ -45,48 +46,66 @@ def main():
     try:
         commit = repo.head.peel()
     except Exception as e:
-        console.print(f"[red]Error:[/red] {e}")
+        console.print(f"[red]Error:[/red] {escape(str(e))}")
         return
 
-    min_hash_len = len(
-        subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"], text=True
-        ).strip()
-    )
+    try:
+        min_hash_len = len(
+            subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"], text=True
+            ).strip()
+        )
+    except Exception as e:
+        console.print(f"[red]Error:[/red] Unable to run git command. Is git installed?")
+        return
 
-    name = subprocess.check_output(["git", "config", "user.name"], text=True).strip()
-    email = subprocess.check_output(["git", "config", "user.email"], text=True).strip()
+    name = None
+    email = None
+
+    try:
+        name = subprocess.check_output(
+            ["git", "config", "user.name"], text=True
+        ).strip()
+    except Exception as e:
+        pass
+    try:
+        email = subprocess.check_output(
+            ["git", "config", "user.email"], text=True
+        ).strip()
+    except Exception as e:
+        pass
 
     def show_commit(c):
         message = c.message.strip().splitlines()
 
         lines = []
-        lines.append((f"\\[{str(c.id)[:min_hash_len]}]", message[0]))
+        lines.append((escape(f"[{str(c.id)[:min_hash_len]}]"), escape(message[0])))
+
         author_name = (
-            f"[yellow]{c.author.name}[/yellow]"
+            f"[yellow]{escape(c.author.name)}[/yellow]"
             if c.author.name == name
-            else c.author.name
+            else escape(c.author.name)
         )
         author_email = (
-            f"[yellow]{c.author.email}[/yellow]"
+            f"[yellow]{escape(c.author.email)}[/yellow]"
             if c.author.email == email
-            else c.author.email
+            else escape(c.author.email)
         )
         committer_name = (
-            f"[yellow]{c.committer.name}[/yellow]"
+            f"[yellow]{escape(c.committer.name)}[/yellow]"
             if c.committer.name == name
-            else c.committer.name
+            else escape(c.committer.name)
         )
         committer_email = (
-            f"[yellow]{c.committer.email}[/yellow]"
+            f"[yellow]{escape(c.committer.email)}[/yellow]"
             if c.committer.email == email
-            else c.committer.email
+            else escape(c.committer.email)
         )
         lines.append(("[green]Author:[/green]", f"{author_name} <{author_email}>"))
         lines.append(
             (
                 "[green]Author Date:[/green]",
-                date_time_string(c.author.time, c.author.offset),
+                escape(date_time_string(c.author.time, c.author.offset)),
             )
         )
         if c.author.name != c.committer.name or c.author.email != c.committer.email:
@@ -97,14 +116,14 @@ def main():
             lines.append(
                 (
                     "[red]Committer Date:[/red]",
-                    date_time_string(c.committer.time, c.committer.offset),
+                    escape(date_time_string(c.committer.time, c.committer.offset)),
                 )
             )
 
         max_key_len = max(15, min_hash_len + 2)
 
         for key, value in commit.message_trailers.items():
-            lines.append((f"[blue]{key}:[/blue]", value))
+            lines.append((f"[blue]{escape(key)}:[/blue]", escape(value)))
             max_key_len = max(max_key_len, len(key) + 1)
 
         for key, value in lines:
