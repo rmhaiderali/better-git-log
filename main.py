@@ -8,7 +8,7 @@ from rich.markup import escape
 from rich.console import Console
 from datetime import datetime, timezone, timedelta
 
-console = Console(highlight=False)
+console = Console(highlight=False, soft_wrap=True)
 
 if os.getenv("LOCALE_FORMAT", "1") == "1":
     locale.setlocale(locale.LC_TIME, "")
