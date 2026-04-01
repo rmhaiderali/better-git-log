@@ -4,30 +4,87 @@ import locale
 import pygit2
 import readchar
 import subprocess
+from urllib.parse import quote
 from rich.markup import escape
 from rich.console import Console
 from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo, available_timezones
 
 console = Console(highlight=False, soft_wrap=True)
 
-if os.getenv("LOCALE_FORMAT", "1") == "1":
+timezones = {zone.lower(): zone for zone in available_timezones()}
+
+time_format_str = os.getenv("TIME_FORMAT", "local")
+
+if time_format_str.lower() == "original":
+    locale.setlocale(locale.LC_TIME, "POSIX")
+elif time_format_str.lower() == "local":
     locale.setlocale(locale.LC_TIME, "")
+else:
+    try:
+        locale.setlocale(locale.LC_TIME, time_format_str)
+    except Exception as e:
+        console.print(f"[red]Error:[/red] {escape(str(e))}")
 
-locale_time = os.getenv("LOCALE_TIME", "1") == "1"
+        format = "language[_territory][.codeset][@modifier]"
+        setlocale_man_page = f"https://man7.org/linux/man-pages/man3/setlocale.3.html"
 
+        console.print(
+            f'TIME_FORMAT must be [green]"local"[/green] | [green]"original"[/green] | [green]"{escape(format)}"[/green]\n'
+            f"See [cyan][link={setlocale_man_page}#:~:text={quote(format)}]{setlocale_man_page}#:~:text={escape(format)}[/link][/cyan]"
+        )
 
-def date_time_string(epoch, offset):
-    dt = datetime.fromtimestamp(epoch, timezone(timedelta(minutes=offset)))
-    return dt.astimezone().strftime("%c %z") if locale_time else dt.strftime("%c %z")
+        sys.exit(1)
+
+time_zone_str = os.getenv("TIME_ZONE", "original")
+time_zone_str_lower = time_zone_str.lower()
+
+if time_zone_str_lower == "original":
+
+    def date_time_string(epoch, offset):
+        dt = datetime.fromtimestamp(epoch, timezone(timedelta(minutes=offset)))
+        return dt.strftime("%c %z")
+
+elif time_zone_str_lower == "local":
+
+    def date_time_string(epoch, offset):
+        dt = datetime.fromtimestamp(epoch, timezone(timedelta(minutes=offset)))
+        return dt.astimezone().strftime("%c %z")
+
+else:
+
+    try:
+        time_zone_exact_case = (
+            timezones[time_zone_str_lower]
+            if time_zone_str_lower in timezones
+            else time_zone_str
+        )
+        time_zone = ZoneInfo(time_zone_exact_case)
+    except Exception as e:
+        console.print(f"[red]Error:[/red] {escape(str(e)[1:-1])}")
+
+        tz_db_wiki = "https://en.wikipedia.org/wiki/List_of_tz_database_time_zones"
+
+        console.print(
+            f'TIME_ZONE must be [green]"original"[/green] | [green]"local"[/green] | [cyan]IANA Time Zone Identifier[/cyan]\n'
+            f"See [cyan][link={tz_db_wiki}]{tz_db_wiki}[/link][/cyan]"
+        )
+
+        sys.exit(1)
+
+    def date_time_string(epoch, offset):
+        dt = datetime.fromtimestamp(epoch, timezone(timedelta(minutes=offset)))
+        return dt.astimezone(time_zone).strftime("%c %z")
 
 
 def main():
-    target = os.getenv("DIR", ".")
-    arg1 = sys.argv[1] if len(sys.argv) > 1 else None
+    dir = sys.argv[1] if len(sys.argv) > 1 else "."
+
+    list_all = os.getenv("LIST_ALL", "0") == "1"
 
     try:
-        if target != ".":
-            os.chdir(target)
+        if dir != ".":
+            os.chdir(dir)
     except Exception as e:
         console.print(f"[red]Error:[/red] {escape(e.strerror)}: {escape(e.filename)}")
         return
@@ -36,7 +93,7 @@ def main():
 
     if not discovered_repo:
         console.print(
-            f"[red]Error:[/red] No git repository found at {escape(os.getcwd())} or any parent directory."
+            f"[red]Error:[/red] No git repository found at {escape(os.getcwd())} or any parent directory"
         )
         return
 
@@ -136,10 +193,9 @@ def main():
     show_commit(commit)
 
     try:
-        while True:
-            key = readchar.key.DOWN if arg1 == "all" else readchar.readkey()
+        if list_all:
+            while True:
 
-            if key in (readchar.key.DOWN, readchar.key.SPACE, readchar.key.ENTER):
                 parents = commit.parent_ids
                 if parents:
                     commit = repo[parents[0]]
@@ -147,8 +203,20 @@ def main():
                 else:
                     break
 
-            elif key == readchar.key.ESC:
-                break
+        else:
+            while True:
+                key = readchar.readkey()
+
+                if key in (readchar.key.DOWN, readchar.key.SPACE, readchar.key.ENTER):
+                    parents = commit.parent_ids
+                    if parents:
+                        commit = repo[parents[0]]
+                        show_commit(commit)
+                    else:
+                        break
+
+                elif key == readchar.key.ESC:
+                    break
 
     except KeyboardInterrupt:
         pass
